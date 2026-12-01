@@ -24,6 +24,13 @@
                     </div>
                 </div>
 
+                @if(!$course->visitor_only && $courseProgress['status'] !== 'complete' && $courseProgress['total'] > 0 && $viewedModuleIds->intersect($course->modules->pluck('id'))->count() >= $courseProgress['total'])
+                    <div class="alert alert-info academy-course-completion-note">
+                        <i class="fas fa-check-double mr-1"></i>
+                        You have viewed every module. Complete the final self assessment to change this course to <strong>Complete</strong>.
+                    </div>
+                @endif
+
                 <div class="academy-panel">
                     @forelse($course->modules as $module)
                         <div class="academy-list-row">

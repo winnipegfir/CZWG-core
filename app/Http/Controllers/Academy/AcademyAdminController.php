@@ -99,7 +99,9 @@ class AcademyAdminController extends Controller
                     return $submission->passed();
                 });
 
-                $status = $passed ? 'complete' : (($viewed > 0 || $courseSubmissions->isNotEmpty()) ? 'in_progress' : 'not_started');
+                $status = $course->visitor_only && $total > 0 && $viewed >= $total
+                    ? 'complete'
+                    : ($passed ? 'complete' : (($viewed > 0 || $courseSubmissions->isNotEmpty()) ? 'in_progress' : 'not_started'));
 
                 $progress[$student->id][$course->id] = [
                     'status' => $status,
