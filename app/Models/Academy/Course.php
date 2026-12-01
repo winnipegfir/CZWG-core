@@ -32,11 +32,14 @@ class Course extends Model
             ->whereHas('quiz.module', fn ($query) => $query->where('course_id', $this->id))
             ->get();
 
-        // A course becomes complete as soon as the student has a graded passing attempt.
-        // Failed/pending attempts keep the course In Progress, and a later retry does not erase
-        // a pass that was already earned.
-        $complete = $submissions->contains(fn ($submission) => $submission->passed());
-        $reviewPending = ! $complete && $submissions->contains(fn ($submission) => $submission->status === 'pending_review');
+        // Visitor Orientation is view-only: viewing every published module completes it.
+        // All other courses require a graded passing self-assessment.
+        $complete = $this->visitor_only
+            ? ($moduleIds->isNotEmpty() && $viewed >= $moduleIds->count())
+            : $submissions->contains(fn ($submission) => $submission->passed());
+        $reviewPending = ! $this->visitor_only
+            && ! $complete
+            && $submissions->contains(fn ($submission) => $submission->status === 'pending_review');
 
         return [
             'status' => $complete ? 'complete' : (($viewed > 0 || $submissions->isNotEmpty()) ? 'in_progress' : 'not_started'),
