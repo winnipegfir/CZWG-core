@@ -118,6 +118,24 @@ class User extends Authenticatable
         return $this->hasOne(AtcTraining\Student::class);
     }
 
+    /**
+     * Active training students need Controller access to use FIR resources and
+     * the Academy. Never lower an existing permission level.
+     */
+    public function ensureControllerAccessForActiveTraining(): void
+    {
+        if ((int) $this->permissions >= 1) {
+            return;
+        }
+
+        if (! $this->studentProfile()->where('status', '!=', 2)->exists()) {
+            return;
+        }
+
+        $this->permissions = 1;
+        $this->saveOrFail();
+    }
+
     public function tickets()
     {
         return $this->hasMany(Tickets\Ticket::class);

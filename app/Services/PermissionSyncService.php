@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AtcTraining\Instructor;
 use App\Models\AtcTraining\RosterMember;
+use App\Models\AtcTraining\Student;
 use App\Models\Users\StaffMember;
 use App\Models\Users\User;
 
@@ -67,6 +68,12 @@ class PermissionSyncService
 
         if ($isInstructor) {
             return self::INSTRUCTOR;
+        }
+
+        // An active training student must retain access to FIR resources even
+        // when their local roster record has not been created yet.
+        if (Student::where('user_id', $userId)->where('status', '!=', 2)->exists()) {
+            return self::CONTROLLER;
         }
 
         if ($rosterMember && in_array($rosterMember->status, self::CONTROLLER_STATUSES, true)) {
