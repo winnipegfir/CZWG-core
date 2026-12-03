@@ -254,6 +254,10 @@ class TrainingController extends Controller
             DB::statement('SET FOREIGN_KEY_CHECKS=1;');
         }
 
+        // Waitlisted students need Controller access to see the FIR resources
+        // and Academy. Preserve any higher permission already assigned.
+        $this->promoteWaitlistedUserToController($student);
+
         $name = $student->user ? $student->user->fullName('FLC') : 'CID ' . $userId;
 
         (new DiscordTrainingWebhook)->waitlistAdded(
@@ -265,6 +269,19 @@ class TrainingController extends Controller
 
         return redirect()->route('training.students.waitlist')
             ->withSuccess('Added ' . $name . ' to the waitlist.');
+    }
+
+    /**
+     * Promote only guest accounts when they enter the waitlist. This keeps
+     * mentor, instructor, staff, and administrator roles unchanged.
+     */
+    private function promoteWaitlistedUserToController(Student $student): void
+    {
+        $user = $student->user;
+
+        if ($user) {
+            $user->ensureControllerAccessForActiveTraining();
+        }
     }
 
     public function currentStudents()

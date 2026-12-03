@@ -127,6 +127,11 @@ class LoginController extends Controller
         }
         $user->save();
 
+        // A staff member may have added this CID to the training waitlist
+        // before the person created a website account. Apply the same
+        // Controller access rule on first login, while preserving higher roles.
+        $user->ensureControllerAccessForActiveTraining();
+
         Auth::login($user, true);
         if (! UserPreferences::where('user_id', $user->id)->first()) {
             $prefs = new UserPreferences();
