@@ -8,12 +8,14 @@ use App\Models\AtcTraining\RosterMember;
 use App\Models\AtcTraining\Student;
 use App\Models\AtcTraining\TrainingWaittime;
 use App\Models\Users\User;
+use App\Services\AcademyVatcanSyncService;
 use App\Services\DiscordTrainingWebhook;
 use App\Services\VatcanService;
 use Auth;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class TrainingController extends Controller
 {
@@ -36,7 +38,15 @@ class TrainingController extends Controller
             ->orderBy('waitlist_added_at', 'asc')
             ->first();
 
+        $waitlistCount = Student::where('status', '!=', self::ARCHIVED_STUDENT_STATUS)
+            ->whereNull('instructor_id')
+            ->count();
+        $linkedCount = Student::where('status', '!=', self::ARCHIVED_STUDENT_STATUS)
+            ->whereNotNull('instructor_id')
+            ->count();
+
         $recentActivity = Student::when(! $isInstructor, fn ($query) => $query->where('mentorable', true))
+            ->where('status', '!=', self::ARCHIVED_STUDENT_STATUS)
             ->orderBy('updated_at', 'desc')->limit(5)->get();
 
         $waitlistBreakdown = [
@@ -45,7 +55,10 @@ class TrainingController extends Controller
             'transfer' => Student::where('status', '!=', self::ARCHIVED_STUDENT_STATUS)->whereNull('instructor_id')->where('entry_type', 'New Transfer')->count(),
         ];
 
-        return view('dashboard.training.indexinstructor', compact('yourStudents', 'longestWaiting', 'recentActivity', 'waitlistBreakdown'));
+        return view('dashboard.training.indexinstructor', compact(
+            'yourStudents', 'longestWaiting', 'recentActivity', 'waitlistBreakdown',
+            'waitlistCount', 'linkedCount'
+        ));
     }
 
     public function reconcile()
@@ -258,6 +271,12 @@ class TrainingController extends Controller
         // and Academy. Preserve any higher permission already assigned.
         $this->promoteWaitlistedUserToController($student);
 
+        if ($student->user
+            && Schema::hasTable('academy_courses')
+            && Schema::hasTable('academy_enrollments')) {
+            app(AcademyVatcanSyncService::class)->assignWaitlistFoundationCourses($student->user);
+        }
+
         $name = $student->user ? $student->user->fullName('FLC') : 'CID ' . $userId;
 
         (new DiscordTrainingWebhook)->waitlistAdded(
@@ -286,7 +305,10 @@ class TrainingController extends Controller
 
     public function currentStudents()
     {
-        $students = Student::whereNotNull('instructor_id')->orderBy('created_at', 'asc')->get();
+        $students = Student::where('status', '!=', self::ARCHIVED_STUDENT_STATUS)
+            ->whereNotNull('instructor_id')
+            ->orderBy('created_at', 'asc')
+            ->get();
         $instructors = Instructor::all();
         $potentialstudent = User::where('id', '!=', 1)->orderBy('lname')->get();
 

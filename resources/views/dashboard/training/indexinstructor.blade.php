@@ -10,10 +10,6 @@
 
     {{-- Stats row --}}
     @if(Auth::user()->isTrainingInstructor())
-    @php
-        $waitlistCount   = \App\Models\AtcTraining\Student::whereNull('instructor_id')->count();
-        $inProgressCount = \App\Models\AtcTraining\Student::whereNotNull('instructor_id')->count();
-    @endphp
     <div class="row mb-4">
         <div class="col-md-4 mb-3">
             <div class="card h-100" style="border-left:4px solid #f59e0b;">
@@ -28,7 +24,7 @@
             <div class="card h-100" style="border-left:4px solid #22c55e;">
                 <div class="card-body py-3">
                     <p class="mb-1" style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.5px; color:#15803d;">Linked</p>
-                    <p class="mb-0" style="font-size:1.75rem; font-weight:700; color:#122b44; line-height:1;">{{ $inProgressCount }}</p>
+                    <p class="mb-0" style="font-size:1.75rem; font-weight:700; color:#122b44; line-height:1;">{{ $linkedCount }}</p>
                     <a href="{{ route('training.students.current') }}" style="font-size:0.78rem; color:#15803d;">View linked &rarr;</a>
                 </div>
             </div>

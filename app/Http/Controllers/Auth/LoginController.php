@@ -148,6 +148,17 @@ class LoginController extends Controller
             && \Illuminate\Support\Facades\Schema::hasTable('academy_enrollments')) {
             try {
                 app(\App\Services\AcademyVatcanSyncService::class)->claimPendingForUser($user);
+
+                // A CID added to the waitlist before creating a website account
+                // receives the foundation pathway on first login.
+                $waitlisted = \App\Models\AtcTraining\Student::where('user_id', $user->id)
+                    ->where('status', '!=', 2)
+                    ->whereNull('instructor_id')
+                    ->exists();
+                if ($waitlisted) {
+                    app(\App\Services\AcademyVatcanSyncService::class)
+                        ->assignWaitlistFoundationCourses($user);
+                }
             } catch (\Throwable $exception) {
                 report($exception);
             }

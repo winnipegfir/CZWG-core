@@ -12,6 +12,15 @@ use Illuminate\Support\Facades\DB;
 
 class AcademyVatcanSyncService
 {
+    /** Courses every active waitlisted student should be able to start. */
+    public const WAITLIST_FOUNDATION_COURSE_SLUGS = [
+        'introduction-to-air-traffic-services',
+        'introduction-to-aviation',
+        'software-setup',
+        'clearance-delivery',
+        'ground',
+    ];
+
     private const RATING_COURSES = [
         1 => ['introduction-to-air-traffic-services', 'introduction-to-aviation', 'software-setup'],
         2 => ['clearance-delivery', 'ground'],
@@ -302,5 +311,53 @@ class AcademyVatcanSyncService
                 ]);
             }
         }
+    }
+
+    /** Assign or restore the five-course foundation pathway for a waitlisted user. */
+    public function assignWaitlistFoundationCourses(User $user): int
+    {
+        $now = now();
+        $assigned = 0;
+
+        DB::transaction(function () use ($user, $now, &$assigned) {
+            $courses = Course::whereIn('slug', self::WAITLIST_FOUNDATION_COURSE_SLUGS)
+                ->get()
+                ->keyBy('slug');
+
+            foreach (self::WAITLIST_FOUNDATION_COURSE_SLUGS as $slug) {
+                $course = $courses->get($slug);
+                if (! $course) {
+                    continue;
+                }
+
+                $enrollment = Enrollment::where('user_id', $user->id)
+                    ->where('course_id', $course->id)
+                    ->first();
+
+                if (! $enrollment) {
+                    Enrollment::create([
+                        'user_id' => $user->id,
+                        'course_id' => $course->id,
+                        'source' => 'waitlist',
+                        'active' => true,
+                        'assigned_by' => null,
+                        'assigned_at' => $now,
+                    ]);
+                    $assigned++;
+                } elseif (! $enrollment->active) {
+                    $enrollment->update([
+                        'source' => 'waitlist',
+                        'active' => true,
+                        'source_rating_id' => null,
+                        'source_synced_at' => null,
+                        'assigned_by' => null,
+                        'assigned_at' => $now,
+                    ]);
+                    $assigned++;
+                }
+            }
+        });
+
+        return $assigned;
     }
 }
