@@ -7,10 +7,12 @@ use Illuminate\Support\Facades\Http;
 class DiscordTrainingWebhook
 {
     protected ?string $url;
+    protected ?string $academyGradingUrl;
 
     public function __construct()
     {
         $this->url = config('services.discord.training_webhook');
+        $this->academyGradingUrl = config('services.discord.academy_grading_webhook');
     }
 
     public function waitlistAdded(string $studentName, int $studentCid, string $entryType, string $addedBy): void
@@ -67,14 +69,81 @@ class DiscordTrainingWebhook
         ]);
     }
 
+    public function academyAssessmentClaimed(
+        string $studentName,
+        string $courseTitle,
+        string $assessmentTitle,
+        string $instructorName,
+        string $gradingUrl
+    ): void {
+        $payload = [
+            'embeds' => [[
+                'author'      => [
+                    'name'     => 'The Winnipeg FIR',
+                    'icon_url' => 'https://winnipegfir.ca/storage/files/uploads/1667525192.png',
+                ],
+                'title'       => 'Academy Grading — Assessment Claimed',
+                'description' => "**{$instructorName}** claimed **{$studentName}**'s self-assessment for review.",
+                'url'         => $gradingUrl,
+                'color'       => 0x0a3550,
+                'fields'      => [
+                    ['name' => 'Course',     'value' => $courseTitle,     'inline' => true],
+                    ['name' => 'Assessment', 'value' => $assessmentTitle, 'inline' => true],
+                    ['name' => 'Open grading page', 'value' => "[Review submission]({$gradingUrl})"],
+                ],
+                'footer'      => ['text' => 'Winnipeg FIR Academy · Instructor grading'],
+                'timestamp'   => now()->toIso8601String(),
+            ]],
+        ];
+
+        $this->send($payload);
+        if ($this->academyGradingUrl !== $this->url) {
+            $this->sendTo($this->academyGradingUrl, $payload);
+        }
+    }
+
+    public function academyAssessmentSubmittedForReview(
+        string $studentName,
+        string $courseTitle,
+        string $assessmentTitle,
+        string $gradingUrl,
+        string $submittedAt
+    ): void {
+        $this->sendTo($this->academyGradingUrl, [
+            'embeds' => [[
+                'author'      => [
+                    'name'     => 'The Winnipeg FIR',
+                    'icon_url' => 'https://winnipegfir.ca/storage/files/uploads/1667525192.png',
+                ],
+                'title'       => 'Academy Grading — Assessment Ready',
+                'description' => "**{$studentName}** completed a self-assessment and it is ready for instructor review.",
+                'url'         => $gradingUrl,
+                'color'       => 0xd4a72c,
+                'fields'      => [
+                    ['name' => 'Course',     'value' => $courseTitle,     'inline' => true],
+                    ['name' => 'Assessment', 'value' => $assessmentTitle, 'inline' => true],
+                    ['name' => 'Submitted',  'value' => $submittedAt,    'inline' => true],
+                    ['name' => 'Open grading page', 'value' => "[Review and claim submission]({$gradingUrl})"],
+                ],
+                'footer'      => ['text' => 'Winnipeg FIR Academy · Instructor grading'],
+                'timestamp'   => now()->toIso8601String(),
+            ]],
+        ]);
+    }
+
     protected function send(array $payload): void
     {
-        if (!$this->url) {
+        $this->sendTo($this->url, $payload);
+    }
+
+    protected function sendTo(?string $url, array $payload): void
+    {
+        if (!$url) {
             return;
         }
 
         try {
-            Http::post($this->url, $payload);
+            Http::post($url, $payload);
         } catch (\Exception $e) {
             // fire and forget
         }

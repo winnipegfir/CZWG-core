@@ -148,6 +148,7 @@ Route::group(['middleware' => 'auth'], function () {
     Route::prefix('admin/academy/grading')->middleware('academy.grader')->group(function () {
         Route::get('/', 'Academy\AcademyQuizController@gradingIndex')->name('academy.grading.index');
         Route::get('/{submission}', 'Academy\AcademyQuizController@gradeForm')->name('academy.grading.show');
+        Route::post('/{submission}/claim', 'Academy\AcademyQuizController@claim')->name('academy.grading.claim');
         Route::post('/{submission}', 'Academy\AcademyQuizController@grade')->name('academy.grading.update');
     });
 

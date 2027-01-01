@@ -11,18 +11,22 @@ class QuizSubmission extends Model
 
     protected $fillable = [
         'quiz_id', 'user_id', 'status', 'automatic_score', 'manual_score', 'final_score',
-        'maximum_score', 'graded_by', 'submitted_at', 'graded_at',
+        'maximum_score', 'graded_by', 'claimed_by', 'claimed_at', 'review_notified_at',
+        'submitted_at', 'graded_at',
     ];
 
     protected $casts = [
         'submitted_at' => 'datetime',
         'graded_at' => 'datetime',
+        'claimed_at' => 'datetime',
+        'review_notified_at' => 'datetime',
         'final_score' => 'integer',
     ];
 
     public function quiz() { return $this->belongsTo(Quiz::class); }
     public function user() { return $this->belongsTo(User::class); }
     public function grader() { return $this->belongsTo(User::class, 'graded_by'); }
+    public function claimant() { return $this->belongsTo(User::class, 'claimed_by'); }
     public function responses() { return $this->hasMany(QuizResponse::class, 'submission_id'); }
 
     /** Raw question-by-question tally before an instructor uses final-mark discretion. */

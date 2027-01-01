@@ -23,6 +23,9 @@ html[data-theme="dark"] .academy-grade-stat{background:#20252d;border-color:#343
 </div>
 <div class="academy-body">
     <div class="container">
+        <form method="POST" action="{{ route('academy.grading.claim', $submission) }}" id="academyClaimForm" class="d-none">
+            @csrf
+        </form>
         <form method="POST" action="{{ route('academy.grading.update', $submission) }}" id="academyGradeForm">
             @csrf
 
@@ -34,8 +37,19 @@ html[data-theme="dark"] .academy-grade-stat{background:#20252d;border-color:#343
                     </div>
                     @if($submission->status === 'graded')
                         <div class="academy-muted mt-2 mt-md-0">Last graded {{ optional($submission->graded_at)->diffForHumans() }} @if($submission->grader) by {{ $submission->grader->fullName('FL') }} @endif</div>
+                    @elseif($submission->claimed_by)
+                        <div class="academy-muted mt-2 mt-md-0">Claimed {{ optional($submission->claimed_at)->diffForHumans() }} @if($submission->claimant) by {{ $submission->claimant->fullName('FL') }} @endif</div>
                     @endif
                 </div>
+
+                @if($submission->status === 'pending_review' && ! $submission->claimed_by)
+                    <div class="alert alert-info d-flex justify-content-between align-items-center flex-wrap">
+                        <span><strong>Unclaimed assessment.</strong> Claim it before grading so the training team knows you are handling it.</span>
+                        <button type="submit" form="academyClaimForm" class="btn btn-primary ml-md-3 mt-2 mt-md-0">Claim assessment</button>
+                    </div>
+                @elseif($submission->status === 'pending_review' && $submission->claimed_by && (int) $submission->claimed_by !== (int) Auth::id() && (int) Auth::user()->permissions < 5)
+                    <div class="alert alert-warning"><strong>Already claimed.</strong> {{ $submission->claimant ? $submission->claimant->fullName('FL') : 'Another instructor' }} is responsible for this assessment.</div>
+                @endif
 
                 <div class="academy-grade-summary">
                     <div class="academy-grade-stat">
