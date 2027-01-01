@@ -57,5 +57,6 @@ return [
         'redirect' => env('DISCORD_REDIRECT_URI'),
         'redirect_join' => env('DISCORD_REDIRECT_URI_JOIN'),
         'training_webhook' => env('DISCORD_TRAINING_WEBHOOK'),
+        'academy_grading_webhook' => env('DISCORD_ACADEMY_GRADING_WEBHOOK'),
     ],
 ];

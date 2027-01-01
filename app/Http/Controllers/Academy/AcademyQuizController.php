@@ -8,9 +8,13 @@ use App\Models\Academy\QuizSubmission;
 use App\Notifications\AcademyQuizGradeRecorded;
 use App\Notifications\AcademyQuizGraded;
 use App\Services\AcademyAccess;
+use App\Services\DiscordTrainingWebhook;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
+use App\Services\AcademyInstructorDirectory;
 
 class AcademyQuizController extends Controller
 {
@@ -67,6 +71,40 @@ class AcademyQuizController extends Controller
             return $submission;
         });
 
+        // Keep the submission usable even if an outbound mail provider is
+        // temporarily unavailable. Instructors can still find it in grading.
+        if ($submission->status === 'pending_review') {
+            $submission->load('user', 'quiz.module.course');
+
+            try {
+                $instructors = app(AcademyInstructorDirectory::class)->active();
+                if ($instructors->isNotEmpty()) {
+                    Notification::send($instructors, new \App\Notifications\AcademyQuizSubmittedForReview($submission));
+                    $submission->update(['review_notified_at' => now()]);
+                }
+            } catch (\Throwable $exception) {
+                Log::warning('Academy review notification delivery failed.', [
+                    'submission_id' => $submission->id,
+                    'exception' => $exception->getMessage(),
+                ]);
+            }
+
+            try {
+                app(DiscordTrainingWebhook::class)->academyAssessmentSubmittedForReview(
+                    $submission->user ? $submission->user->fullName('FL') : 'Student',
+                    $submission->quiz->module->course->title,
+                    $submission->quiz->title,
+                    route('academy.grading.show', $submission),
+                    optional($submission->submitted_at)->toDateTimeString() ?? now()->toDateTimeString()
+                );
+            } catch (\Throwable $exception) {
+                Log::warning('Academy Discord grading notification failed.', [
+                    'submission_id' => $submission->id,
+                    'exception' => $exception->getMessage(),
+                ]);
+            }
+        }
+
         return redirect()->route('academy.submissions.show', $submission)
             ->with('success', 'Self assessment submitted.');
     }
@@ -82,7 +120,7 @@ class AcademyQuizController extends Controller
 
     public function gradingIndex()
     {
-        $submissions = QuizSubmission::with('user', 'quiz.module.course')
+        $submissions = QuizSubmission::with('user', 'claimant', 'quiz.module.course')
             ->orderByRaw("CASE WHEN status = 'pending_review' THEN 0 ELSE 1 END")
             ->latest('submitted_at')
             ->paginate(30);
@@ -92,9 +130,54 @@ class AcademyQuizController extends Controller
 
     public function gradeForm(QuizSubmission $submission)
     {
-        $submission->load('user', 'quiz.module.course', 'responses.question.answers', 'responses.answer', 'grader');
+        $submission->load('user', 'claimant', 'quiz.module.course', 'responses.question.answers', 'responses.answer', 'grader');
 
         return view('academy.admin.grade', compact('submission'));
+    }
+
+    public function claim(QuizSubmission $submission)
+    {
+        $submission->load('user', 'quiz.module.course');
+        $instructor = Auth::user();
+
+        $claimed = DB::transaction(function () use ($submission, $instructor) {
+            $locked = QuizSubmission::query()->lockForUpdate()->findOrFail($submission->id);
+
+            if ($locked->status !== 'pending_review') {
+                return ['ok' => false, 'reason' => 'This assessment has already been graded.'];
+            }
+
+            if ($locked->claimed_by && (int) $locked->claimed_by !== (int) $instructor->id) {
+                return ['ok' => false, 'reason' => 'This assessment is already claimed by another instructor.'];
+            }
+
+            if (! $locked->claimed_by) {
+                $locked->update([
+                    'claimed_by' => $instructor->id,
+                    'claimed_at' => now(),
+                ]);
+                return ['ok' => true, 'new' => true];
+            }
+
+            return ['ok' => true, 'new' => false];
+        });
+
+        if (! $claimed['ok']) {
+            return back()->with('error', $claimed['reason']);
+        }
+
+        if ($claimed['new']) {
+            app(DiscordTrainingWebhook::class)->academyAssessmentClaimed(
+                $submission->user ? $submission->user->fullName('FL') : 'Student',
+                $submission->quiz->module->course->title,
+                $submission->quiz->title,
+                $instructor->fullName('FL'),
+                route('academy.grading.show', $submission)
+            );
+        }
+
+        return redirect()->route('academy.grading.show', $submission)
+            ->with('success', 'Assessment claimed. You are responsible for reviewing it.');
     }
 
     public function grade(Request $request, QuizSubmission $submission)
@@ -114,7 +197,22 @@ class AcademyQuizController extends Controller
         $data = $request->validate($rules);
         $grader = Auth::user();
 
-        DB::transaction(function () use ($submission, $written, $data, $grader) {
+        $claimedNow = false;
+
+        DB::transaction(function () use ($submission, $written, $data, $grader, &$claimedNow) {
+            $locked = QuizSubmission::query()->lockForUpdate()->findOrFail($submission->id);
+
+            if ($locked->claimed_by && (int) $locked->claimed_by !== (int) $grader->id && (int) $grader->permissions < 5) {
+                abort(409, 'This assessment is claimed by another instructor.');
+            }
+
+            if (! $locked->claimed_by && $locked->status === 'pending_review') {
+                $locked->claimed_by = $grader->id;
+                $locked->claimed_at = now();
+                $locked->save();
+                $claimedNow = true;
+            }
+
             $manual = 0;
 
             foreach ($written as $response) {
@@ -126,7 +224,7 @@ class AcademyQuizController extends Controller
                 ]);
             }
 
-            $submission->update([
+            $locked->update([
                 'manual_score' => $manual,
                 // Blank means use the automatic + written-question tally. A value lets the
                 // instructor exercise discretion over the recorded final mark.
@@ -146,6 +244,16 @@ class AcademyQuizController extends Controller
             $submission->user->notify(new AcademyQuizGraded($submission));
         }
         $grader->notify(new AcademyQuizGradeRecorded($submission));
+
+        if ($claimedNow) {
+            app(DiscordTrainingWebhook::class)->academyAssessmentClaimed(
+                $submission->user ? $submission->user->fullName('FL') : 'Student',
+                $submission->quiz->module->course->title,
+                $submission->quiz->title,
+                $grader->fullName('FL'),
+                route('academy.grading.show', $submission)
+            );
+        }
 
         $result = $submission->passed() ? 'passed' : 'not yet passed';
 

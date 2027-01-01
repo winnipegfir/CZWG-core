@@ -11,6 +11,7 @@ use App\Console\Commands\PurgeExpiredBookings;
 use App\Console\Commands\PurgeExpiredTrainingSlots;
 use App\Console\Commands\RatingUpdate;
 use App\Console\Commands\SyncAcademyVatcanRoster;
+use App\Console\Commands\AcademyPendingAssessments;
 use App\Console\Commands\WarmVatsimActivityCache;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
@@ -64,6 +65,10 @@ class Kernel extends ConsoleKernel
         })->daily();
 
         // 0 0 1 * * schedulers
+        $schedule->command(AcademyPendingAssessments::class)
+            ->monthlyOn(1, '08:00')
+            ->timezone('America/Winnipeg')
+            ->withoutOverlapping();
         $schedule->command(CheckVisitHours::class)->monthly();
         $schedule->call(function () {
             file_get_contents(config('cronurls.monthly'));

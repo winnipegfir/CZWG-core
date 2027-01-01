@@ -28,6 +28,11 @@
                             @else
                                 <span class="academy-grade-pill academy-grade-pending">AWAITING REVIEW</span>
                                 <span class="academy-muted ml-1">Automatic: {{ $submission->automatic_score }}/{{ $submission->maximum_score }}</span>
+                                @if($submission->claimed_by)
+                                    <div class="academy-muted mt-1">Claimed by {{ $submission->claimant ? $submission->claimant->fullName('FL') : 'another instructor' }}</div>
+                                @else
+                                    <div class="academy-muted mt-1">Unclaimed</div>
+                                @endif
                             @endif
                         </div>
                     </div>
